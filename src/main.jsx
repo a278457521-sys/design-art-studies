@@ -412,6 +412,7 @@ function App() {
       <div className={`workspace ${studyGuide ? "has-study-guide" : ""}`}>
         <aside className="left-rail">
           <div className="rail-heading"><span>复习导航</span><small>01—12</small></div>
+          <a className="review-link" href="./review.html">三轮闭卷复习 →</a>
           <div className="search-wrap">
             <span aria-hidden="true">⌕</span>
             <input ref={searchRef} value={search} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && matches.length) jump(matches[0]); }} onChange={(event) => setSearch(event.target.value)} placeholder="搜小点、案例  /" aria-label="搜索考点" />
