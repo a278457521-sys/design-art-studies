@@ -118,3 +118,8 @@
 .source-case-details>section,.source-case-quizzes details>p{padding:0 12px 10px}
 .source-case-study ul{padding-left:20px}
 .hypothetical-practice .micro-example{margin:0;border:0}
+.resume-card,.search-results button:hover{background:var(--accent-soft);color:var(--accent)}
+.resume-card{border:1px solid var(--border);border-radius:10px;padding:8px 10px;min-height:44px;margin-bottom:8px;text-align:left;font-size:13px;overflow-wrap:anywhere}
+.search-results{max-height:48dvh;overscroll-behavior:contain}
+.search-results button span{font-size:14px;overflow-wrap:anywhere}
+.search-results small{display:block;color:var(--text-secondary);margin-top:3px}

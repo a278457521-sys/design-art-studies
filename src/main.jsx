@@ -1,3 +1,4 @@
+import { findCards, lookupCard } from "./cardSearch.js";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { branches, topics, topicById, VAULT_NAME, CORE_NOTE, REVIEW_NOTE, EXAM_NOTE } from "./data.js";
@@ -166,7 +167,7 @@ function App() {
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(new Set());
   const [studyMode, setStudyMode] = useState(false);
-  const [revealed, setRevealed] = useState(new Set());
+  const [revealed, setRevealed] = useState(false);
   const [studied, setStudied] = useState(new Set(stored.studied));
   const [palName, setPalName] = useState(stored.palette);
   const [vaultName, setVaultName] = useState(stored.vaultName);
@@ -192,12 +193,30 @@ function App() {
   const layout = useMemo(() => viewMode === "focus" ? buildFocusLayout(selectedId, focusGroupId) : buildLayout(collapsed), [viewMode, selectedId, focusGroupId, collapsed]);
   const canvasHeight = viewMode === "focus" ? Math.max(380, Math.max(...layout.nodes.map((node) => Math.abs(node.y - 380))) * 2 + 130) : 760;
   const canvasTop = 380 - canvasHeight / 2;
-  const matches = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return [];
-    return topics.filter((topic) => [topic.id, topic.label, topic.fullTitle, topic.branchLabel, topic.route, topic.tip, ...topic.keywords, ...detailGroupsById[topic.id].flatMap((group) => [group.title, group.cue, ...group.bullets])].join(" ").toLowerCase().includes(q));
-  }, [search]);
-  const visibleAnswer = !studyMode || revealed.has(selectedId);
+  const matches = useMemo(() => findCards(search), [search]);
+  const [resume, setResume] = useState(() => {
+    try { return lookupCard(localStorage.getItem(STORAGE_KEY + "-last")); }
+    catch { return null; }
+  });
+  useLayoutEffect(() => {
+    setRevealed(false);
+    if (!panelSelection) return;
+    const card = lookupCard(panelSelection.itemId || panelSelection.groupId);
+    if (!card) return;
+    setResume(card);
+    try { localStorage.setItem(STORAGE_KEY + "-last", card.id); }
+    catch { /* This session still retains the current card. */ }
+  }, [panelSelection, selectedId]);
+  const visibleAnswer = !studyMode || revealed;
+
+  function jump(card) {
+    selectTopic(card.topicId);
+    setFocusGroupId(card.groupId || getFocusGroups(card.topicId)[0].id);
+    setFocusItemId(card.itemId || null);
+    setPanelSelection(card.groupId ? {groupId:card.groupId, itemId:card.itemId || null} : null);
+    searchRef.current?.blur();
+    showSelectedGuide();
+  }
 
   useLayoutEffect(() => {
     detailPanelRef.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -395,13 +414,14 @@ function App() {
           <div className="rail-heading"><span>复习导航</span><small>01—12</small></div>
           <div className="search-wrap">
             <span aria-hidden="true">⌕</span>
-            <input ref={searchRef} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="搜索考点、关键词  /" aria-label="搜索考点" />
+            <input ref={searchRef} value={search} onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing && matches.length) jump(matches[0]); }} onChange={(event) => setSearch(event.target.value)} placeholder="搜小点、案例  /" aria-label="搜索考点" />
             {search && <button onClick={() => setSearch("")} aria-label="清空搜索">×</button>}
           </div>
+          {!search.trim() && resume && viewMode === "overview" && <button className="resume-card" onClick={() => jump(resume)}>继续上次 · {resume.title}</button>}
           {search.trim() ? (
             <div className="search-results">
-              <p>{matches.length ? `找到 ${matches.length} 个考点` : "没有匹配的考点"}</p>
-              {matches.map((topic) => <button key={topic.id} onClick={() => selectTopic(topic.id)}><b>{topic.id}</b><span>{topic.fullTitle}</span></button>)}
+              <p role="status">{matches.length ? `找到 ${matches.length} 张卡 · 回车打开首条` : "没有找到，试试更短的关键词"}</p>
+              {matches.map(card => <button key={card.id} onClick={() => jump(card)}><b>{card.topicId}</b><span>{card.title}<small>{card.path}</small></span></button>)}
             </div>
           ) : (
             <nav aria-label="七段十二枝导航">
@@ -452,7 +472,7 @@ function App() {
           </div>
           {viewMode === "focus" && !studyGuide && <section className={`focus-detail ${activeItem ? "has-selection" : ""}`} aria-live="polite" style={{ "--focus-color": colors[selected.branchIndex] }}>
             <div className="focus-detail-label"><span>{activeItem && visibleAnswer ? activeItem.label : activeGroup?.label || "选择一个分组"}</span><small>{activeItem ? "完整背诵句" : activeGroup?.cue || "从彩色节点开始"}</small></div>
-            {activeItem ? (visibleAnswer ? <p>{activeItem.detail}</p> : <div className="focus-recall"><p>先口述这个小点，再揭示答案。</p><button onClick={() => setRevealed((current) => new Set([...current, selectedId]))}>揭示答案</button></div>) : <p>{activeGroup ? `已展开 ${activeGroup.items.length} 个小点，点击右侧白色节点查看说明。` : "点击任一彩色分组，展开它下面的背诵小点。"}</p>}
+            {activeItem ? (visibleAnswer ? <p>{activeItem.detail}</p> : <div className="focus-recall"><p>先口述这个小点，再揭示答案。</p><button onClick={() => setRevealed(true)}>揭示答案</button></div>) : <p>{activeGroup ? `已展开 ${activeGroup.items.length} 个小点，点击右侧白色节点查看说明。` : "点击任一彩色分组，展开它下面的背诵小点。"}</p>}
           </section>}
           <div className="map-footer"><span><b>方法关系</b> 定性 ↔ 定量 · 调查 ↔ 田野 · 相关 ↔ 实验 · 历史 ↔ 个案</span><span>每枝均为 ★★★ 考纲明确重点</span></div>
         </main>
@@ -462,8 +482,8 @@ function App() {
           {compactScreen && mobilePanelOpen && <div className="mobile-panel-bar"><button onClick={() => setMobilePanelOpen(false)}>← 返回导图</button><span>小标题背诵卡</span></div>}
           <div className="detail-top"><span className="detail-eyebrow">考点 {selected.id} / 12</span><span className="priority">★★★ 明确重点</span></div>
           {studyGuide ? <div className="context-navigation"><span>{selected.label} · 小标题背诵</span><button onClick={() => setPanelSelection(null)}>本章完整卡 ↗</button></div> : <><div className="detail-number" style={{ background: "var(--surface-raised)", borderColor: colors[selected.branchIndex] }}>{selected.id}</div><p className="detail-parent">{selected.branchLabel} · {branches[selected.branchIndex].question}</p><h2>{selected.fullTitle}</h2></>}
-          <div className="detail-actions"><button className={`study-toggle ${studyMode ? "on" : ""}`} onClick={() => setStudyMode((current) => !current)} aria-pressed={studyMode}>{studyMode ? "退出背诵模式" : "进入背诵模式"}</button><button className={studied.has(selected.id) ? "done" : ""} onClick={() => toggleStudied(selected.id)}>{studied.has(selected.id) ? "✓ 已背" : "标记已背"}</button></div>
-          {studyMode && !visibleAnswer ? <div className="answer-cover"><span>闭卷回忆</span><h3>{studyGuide ? `你能复述“${studyGuide.title}”的各项内容吗？` : "你能说出这枝的关键词和答题路线吗？"}</h3><p>先试着口述，再揭示答案。</p><button onClick={() => setRevealed((current) => new Set([...current, selected.id]))}>揭示答案</button></div> : studyGuide ? <StudyGuide key={studyGuide.id || panelGroup.id} guide={studyGuide} /> : <>
+          <div className="detail-actions"><button className={`study-toggle ${studyMode ? "on" : ""}`} onClick={() => { setRevealed(false); setStudyMode(current => !current); }} aria-pressed={studyMode}>{studyMode ? "退出背诵模式" : "进入背诵模式"}</button><button className={studied.has(selected.id) ? "done" : ""} onClick={() => toggleStudied(selected.id)}>{studied.has(selected.id) ? "✓ 已背" : "标记本章已背"}</button></div>
+          {studyMode && !visibleAnswer ? <div className="answer-cover"><span>闭卷回忆</span><h3>{studyGuide ? `你能复述“${studyGuide.title}”的各项内容吗？` : "你能说出这枝的关键词和答题路线吗？"}</h3><p>先试着口述，再揭示答案。</p><button onClick={() => setRevealed(true)}>揭示答案</button></div> : studyGuide ? <StudyGuide key={studyGuide.id || panelGroup.id} guide={studyGuide} /> : <>
             <section className="detail-section"><div className="section-label">关键词</div><div className="keyword-list">{selected.keywords.map((keyword) => <span key={keyword}>{keyword}</span>)}</div></section>
             <section className="detail-section"><div className="section-label">回忆路线</div><p className="route-text">{selected.route}</p></section>
             <section className="detail-section tip-section"><div className="section-label">答题提醒</div><p>{selected.tip}</p></section>
